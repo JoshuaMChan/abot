@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { db } from "@/db";
 import { bubbleNodes } from "@/db/schema";
+import { MODEL_MODES } from "@/types/chat";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +15,7 @@ interface RouteContext {
 
 const patchBubbleSchema = z.object({
   isCollapsed: z.boolean().optional(),
-  selectedModelMode: z.enum(["auto", "fast", "pro"]).optional(),
+  selectedModelMode: z.enum(MODEL_MODES).optional(),
   userPrompt: z.string().optional(),
 });
 

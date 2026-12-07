@@ -2,9 +2,25 @@ export type ReplyType = "root" | "direct_reply" | "quote_reply";
 
 export type BubbleStatus = "draft" | "streaming" | "completed" | "error";
 
-export type ModelMode = "auto" | "fast" | "pro";
+export const MODEL_MODES = [
+  "auto",
+  "fast",
+  "pro",
+  "low_hallucination",
+] as const;
 
-export type ModelTier = "lite" | "fast" | "pro" | "embedding";
+export type ModelMode = (typeof MODEL_MODES)[number];
+
+export type ChatExecutionTier = "fast" | "pro" | "low_hallucination";
+
+export type ModelTier =
+  | "lite"
+  | "fast"
+  | "pro"
+  | "low_hallucination"
+  | "embedding";
+
+export type ModelThinkingLevel = "MINIMAL" | "LOW" | "MEDIUM" | "HIGH";
 
 export interface CompiledChatMessage {
   role: "user" | "model";
@@ -40,7 +56,9 @@ export interface TaxonomyGovernanceResult {
 }
 
 export interface RouteDecisionResult {
-  tier: "fast" | "pro";
+  tier: ChatExecutionTier;
+  modelId: string;
+  thinkingLevel?: ModelThinkingLevel;
   actualModelUsed: string;
   bypassedRouter: boolean;
   reason: string;
@@ -69,7 +87,7 @@ export type ChatStreamEvent =
       bubbleId: string;
       selectedModelMode: ModelMode;
       actualModelUsed: string;
-      tier: "fast" | "pro";
+      tier: ChatExecutionTier;
       bypassedRouter: boolean;
     }
   | {

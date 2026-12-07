@@ -19,7 +19,6 @@ import { ModelModeSelector } from "@/components/canvas/ModelModeSelector";
 import { Button } from "@/components/ui/button";
 import type { BubbleFlowNode } from "@/lib/layout";
 import { cn } from "@/lib/utils";
-import type { BubbleNodeDto } from "@/types/canvas";
 import type { ModelMode } from "@/types/chat";
 
 export interface BubbleNodeActions {
@@ -43,17 +42,6 @@ export interface BubbleNodeActions {
 interface BubbleNodeProps extends NodeProps<BubbleFlowNode> {
   actions: BubbleNodeActions;
   isHighlighted?: boolean;
-}
-
-function getReplyTypeLabel(bubble: BubbleNodeDto): string {
-  switch (bubble.replyType) {
-    case "root":
-      return "Root";
-    case "quote_reply":
-      return "Quote";
-    default:
-      return "Reply";
-  }
 }
 
 /**
@@ -246,6 +234,7 @@ export function BubbleNodeCard({
 
           <div className="mt-2 flex items-center justify-between gap-2">
             <ModelModeSelector
+              compact
               value={draftModelMode}
               onChange={setDraftModelMode}
               disabled={actions.isStreamingTurn}
@@ -284,9 +273,6 @@ export function BubbleNodeCard({
                   <ChevronDown className="size-3.5" />
                 </button>
               ) : null}
-              <span className="text-[11px] font-medium text-muted-foreground">
-                {getReplyTypeLabel(bubble)}
-              </span>
               <span className="truncate rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-secondary-foreground">
                 {modelLabel}
               </span>
@@ -364,6 +350,7 @@ export function BubbleNodeCard({
                 />
                 <div className="flex items-center justify-between gap-2">
                   <ModelModeSelector
+                    compact
                     value={editModelMode}
                     onChange={setEditModelMode}
                     disabled={actions.isStreamingTurn}

@@ -1,13 +1,19 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 
 import { getEnv, hasRealGeminiApiKey } from "@/lib/env";
-import type { CompiledChatMessage, ModelTier } from "@/types/chat";
+import type { CompiledChatMessage, ModelThinkingLevel, ModelTier } from "@/types/chat";
 
 export const CHAT_SYSTEM_INSTRUCTION = [
   "You are BubbleTree, a helpful and precise AI assistant inside a non-linear tree-based chat workspace.",
   "Format responses using clean Markdown when appropriate.",
   "When a <quoted_focus> block is provided before the user's question, treat that excerpt as the primary focal point of the follow-up.",
   "Always respond in the exact natural language used by the user in their latest prompt.",
+].join(" ");
+
+export const LOW_HALLUCINATION_SYSTEM_ADDENDUM = [
+  "Low-Hallucination Mode is active: prioritize strict factual accuracy over speculation.",
+  "Never fabricate citations, URLs, statistics, APIs, or unverified details.",
+  "If a claim cannot be verified with high confidence from established facts or the provided context, explicitly state the uncertainty.",
 ].join(" ");
 
 export interface GenerateStructuredJsonParams {
@@ -20,6 +26,7 @@ export interface GenerateStructuredJsonParams {
 
 export interface StreamChatParams {
   model: string;
+  thinkingLevel?: ModelThinkingLevel;
   systemInstruction: string;
   messages: CompiledChatMessage[];
   signal?: AbortSignal;
@@ -64,9 +71,18 @@ export function resolveModelByTier(tier: ModelTier): string {
       return env.GEMINI_FAST_MODEL;
     case "pro":
       return env.GEMINI_PRO_MODEL;
+    case "low_hallucination":
+      return env.GEMINI_LOW_HALLUCINATION_MODEL;
     case "embedding":
       return env.GEMINI_EMBEDDING_MODEL;
   }
+}
+
+/**
+ * Resolve the configured thinking level for Low-Hallucination mode from .env.
+ */
+export function resolveLowHallucinationThinkingLevel(): ModelThinkingLevel {
+  return getEnv().GEMINI_LOW_HALLUCINATION_THINKING_LEVEL;
 }
 
 const defaultGoogleAiProvider: AiProvider = {
@@ -104,6 +120,13 @@ const defaultGoogleAiProvider: AiProvider = {
       config: {
         systemInstruction: params.systemInstruction,
         abortSignal: params.signal,
+        ...(params.thinkingLevel
+          ? {
+              thinkingConfig: {
+                thinkingLevel: params.thinkingLevel as ThinkingLevel,
+              },
+            }
+          : {}),
       },
     });
 

@@ -3,7 +3,11 @@ import { eq } from "drizzle-orm";
 
 import { getLangGraphCheckpointer } from "@/ai/checkpointer";
 import { compileTreeContext, type CompiledTreeContext } from "@/ai/context";
-import { CHAT_SYSTEM_INSTRUCTION, getAiProvider } from "@/ai/models";
+import {
+  CHAT_SYSTEM_INSTRUCTION,
+  LOW_HALLUCINATION_SYSTEM_ADDENDUM,
+  getAiProvider,
+} from "@/ai/models";
 import { postProcessBubble } from "@/ai/postProcess";
 import { routeBubbleModel } from "@/ai/router";
 import { governAndAssignCategory } from "@/ai/taxonomy";
@@ -101,9 +105,15 @@ async function buildBubbleTurnGraph(
       }
 
       let accumulated = "";
+      const systemInstruction =
+        state.routeDecision.tier === "low_hallucination"
+          ? `${CHAT_SYSTEM_INSTRUCTION} ${LOW_HALLUCINATION_SYSTEM_ADDENDUM}`
+          : CHAT_SYSTEM_INSTRUCTION;
+
       const stream = getAiProvider().streamChatResponse({
-        model: state.routeDecision.actualModelUsed,
-        systemInstruction: CHAT_SYSTEM_INSTRUCTION,
+        model: state.routeDecision.modelId,
+        thinkingLevel: state.routeDecision.thinkingLevel,
+        systemInstruction,
         messages: state.compiledContext.messages,
         signal,
       });

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { executeBubbleTurn } from "@/ai/graph";
 import { db } from "@/db";
 import { bubbleNodes, canvases } from "@/db/schema";
-import type { ChatStreamEvent, ModelMode, ReplyType } from "@/types/chat";
+import { MODEL_MODES, type ChatStreamEvent, type ModelMode, type ReplyType } from "@/types/chat";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ const streamRequestSchema = z.object({
   parentId: z.string().uuid().nullable().optional(),
   replyType: z.enum(["root", "direct_reply", "quote_reply"]).optional(),
   quotedSnippet: z.string().nullable().optional(),
-  selectedModelMode: z.enum(["auto", "fast", "pro"]).default("auto"),
+  selectedModelMode: z.enum(MODEL_MODES).default("auto"),
   prompt: z.string().trim().min(1, "Prompt must not be empty."),
 });
 

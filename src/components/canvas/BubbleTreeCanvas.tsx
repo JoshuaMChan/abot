@@ -258,12 +258,12 @@ function BubbleTreeCanvasInner({
       {replyTargetBubble ? (
         <div
           data-testid="bottom-reply-bar"
-          className="z-10 border-t border-border bg-background/95 px-3 py-2 backdrop-blur"
+          className="z-10 border-t border-border bg-background/95 px-3 py-1.5 backdrop-blur"
         >
-          <div className="mx-auto flex max-w-3xl items-center gap-2">
+          <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-1.5">
             <span
               title={replyTargetBubble.userPrompt}
-              className="inline-flex max-w-[160px] shrink-0 items-center gap-1 truncate rounded bg-secondary px-2 py-1 text-[11px] font-medium text-secondary-foreground"
+              className="inline-flex max-w-[140px] shrink-0 items-center gap-1 truncate rounded bg-secondary px-2 py-1 text-[11px] font-medium text-secondary-foreground"
             >
               <CornerDownRight className="size-3 shrink-0 text-primary" />
               <span className="truncate">
@@ -287,40 +287,43 @@ function BubbleTreeCanvasInner({
                 }
               }}
               placeholder="Reply..."
-              className="h-8 min-h-8 max-h-24 flex-1 resize-none rounded-md border border-input bg-background px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+              className="h-8 min-h-8 max-h-24 min-w-[160px] flex-1 resize-none rounded-md border border-input bg-background px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             />
 
-            <ModelModeSelector
-              value={quickModelMode}
-              onChange={setQuickModelMode}
-              disabled={actions.isStreamingTurn}
-            />
+            <div className="ml-auto flex shrink-0 items-center gap-1.5">
+              <ModelModeSelector
+                compact
+                value={quickModelMode}
+                onChange={setQuickModelMode}
+                disabled={actions.isStreamingTurn}
+              />
 
-            {actions.isStreamingTurn ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="destructive"
-                data-testid="bottom-reply-stop"
-                onClick={actions.onStopGeneration}
-                className="h-8 gap-1 px-2.5 text-xs"
-              >
-                <Square className="size-3 fill-current" />
-                Stop
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                size="sm"
-                data-testid="bottom-reply-send"
-                disabled={!quickPrompt.trim()}
-                onClick={submitQuickReply}
-                className="h-8 gap-1 px-2.5 text-xs"
-              >
-                <Send className="size-3" />
-                Send
-              </Button>
-            )}
+              {actions.isStreamingTurn ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  data-testid="bottom-reply-stop"
+                  onClick={actions.onStopGeneration}
+                  className="h-8 gap-1 px-2.5 text-xs"
+                >
+                  <Square className="size-3 fill-current" />
+                  Stop
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  data-testid="bottom-reply-send"
+                  disabled={!quickPrompt.trim()}
+                  onClick={submitQuickReply}
+                  className="h-8 gap-1 px-2.5 text-xs"
+                >
+                  <Send className="size-3" />
+                  Send
+                </Button>
+              )}
+            </div>
           </div>
         </div>
       ) : null}

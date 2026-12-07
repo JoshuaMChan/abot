@@ -11,7 +11,7 @@
    - Configure React Flow strictly with `nodesDraggable={false}`, `nodesConnectable={false}`, and `elementsSelectable={true}`.
    - Compute all node positions deterministically via `dagre` automatic tree layout.
 4. **Environment-Driven Model Registry:**
-   - NEVER hardcode Gemini model IDs in source code. Read `GEMINI_LITE_MODEL`, `GEMINI_FAST_MODEL`, `GEMINI_PRO_MODEL`, and `GEMINI_EMBEDDING_MODEL` (explicitly set to `outputDimensionality: 768`) from `.env`.
+   - NEVER hardcode Gemini model IDs in source code. Read `GEMINI_LITE_MODEL`, `GEMINI_FAST_MODEL`, `GEMINI_PRO_MODEL`, `GEMINI_LOW_HALLUCINATION_MODEL` (with `GEMINI_LOW_HALLUCINATION_THINKING_LEVEL`), and `GEMINI_EMBEDDING_MODEL` (explicitly set to `outputDimensionality: 768`) from `.env`.
 5. **PostgreSQL Schema Isolation:**
    - Lock `drizzle.config.ts` with `schemaFilter: ['public']`.
    - Initialize LangGraph's `PostgresSaver` strictly inside a dedicated `langgraph` PostgreSQL schema so Drizzle migrations never conflict with checkpoint tables.

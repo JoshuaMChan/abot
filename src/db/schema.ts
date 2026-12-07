@@ -74,7 +74,7 @@ export const bubbleNodes = pgTable(
     summary: text("summary").notNull().default(""),
     quotedSnippet: text("quoted_snippet"),
     selectedModelMode: text("selected_model_mode", {
-      enum: ["auto", "fast", "pro"],
+      enum: ["auto", "fast", "pro", "low_hallucination"],
     })
       .notNull()
       .default("auto"),

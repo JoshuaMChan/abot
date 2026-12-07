@@ -14,10 +14,11 @@ const MODEL_OPTIONS: Array<{ value: ModelMode; label: string }> = [
   { value: "auto", label: "Auto" },
   { value: "fast", label: "Fast" },
   { value: "pro", label: "Pro" },
+  { value: "low_hallucination", label: "Low Hallucination" },
 ];
 
 /**
- * Segmented model selector for Auto, Fast, and Pro execution modes.
+ * Segmented model selector for Auto, Fast, Pro, and Low Hallucination execution modes.
  */
 export function ModelModeSelector({
   value,
@@ -41,8 +42,8 @@ export function ModelModeSelector({
             data-testid={`model-mode-${option.value}`}
             onClick={() => onChange(option.value)}
             className={cn(
-              "rounded-sm font-medium transition-colors disabled:opacity-50",
-              compact ? "px-2 py-0.5 text-xs" : "px-2.5 py-1 text-xs",
+              "whitespace-nowrap rounded-sm font-medium transition-colors disabled:opacity-50",
+              compact ? "px-1.5 py-0.5 text-[11px]" : "px-2.5 py-1 text-xs",
               isActive
                 ? "bg-background text-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground",

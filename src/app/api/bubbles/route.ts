@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { db } from "@/db";
 import { bubbleNodes, canvases } from "@/db/schema";
+import { MODEL_MODES } from "@/types/chat";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,7 +14,7 @@ const createBubbleSchema = z.object({
   parentId: z.string().uuid().nullable().optional(),
   replyType: z.enum(["root", "direct_reply", "quote_reply"]),
   quotedSnippet: z.string().nullable().optional(),
-  selectedModelMode: z.enum(["auto", "fast", "pro"]).optional(),
+  selectedModelMode: z.enum(MODEL_MODES).optional(),
   userPrompt: z.string().optional(),
 });
 

@@ -314,9 +314,6 @@ export function CategorySidebar({
                           {canvas.categoryName ?? "Uncategorized"}
                         </span>
                       )}
-                      <span className="text-[10px] text-muted-foreground">
-                        {canvas.bubbleCount} {canvas.bubbleCount === 1 ? "node" : "nodes"}
-                      </span>
                     </div>
                   </button>
 

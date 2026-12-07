@@ -7,6 +7,12 @@ const envSchema = z.object({
   GEMINI_LITE_MODEL: z.string().min(1, "GEMINI_LITE_MODEL is required."),
   GEMINI_FAST_MODEL: z.string().min(1, "GEMINI_FAST_MODEL is required."),
   GEMINI_PRO_MODEL: z.string().min(1, "GEMINI_PRO_MODEL is required."),
+  GEMINI_LOW_HALLUCINATION_MODEL: z
+    .string()
+    .min(1, "GEMINI_LOW_HALLUCINATION_MODEL is required."),
+  GEMINI_LOW_HALLUCINATION_THINKING_LEVEL: z
+    .enum(["MINIMAL", "LOW", "MEDIUM", "HIGH"])
+    .default("HIGH"),
   GEMINI_EMBEDDING_MODEL: z.string().min(1, "GEMINI_EMBEDDING_MODEL is required."),
 });
 
@@ -29,6 +35,9 @@ export function getEnv(): AppEnv {
     GEMINI_LITE_MODEL: process.env.GEMINI_LITE_MODEL,
     GEMINI_FAST_MODEL: process.env.GEMINI_FAST_MODEL,
     GEMINI_PRO_MODEL: process.env.GEMINI_PRO_MODEL,
+    GEMINI_LOW_HALLUCINATION_MODEL: process.env.GEMINI_LOW_HALLUCINATION_MODEL,
+    GEMINI_LOW_HALLUCINATION_THINKING_LEVEL:
+      process.env.GEMINI_LOW_HALLUCINATION_THINKING_LEVEL,
     GEMINI_EMBEDDING_MODEL: process.env.GEMINI_EMBEDDING_MODEL,
   });
 
