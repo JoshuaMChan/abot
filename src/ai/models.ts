@@ -43,7 +43,10 @@ function getGoogleClient(): GoogleGenAI {
   }
   if (!cachedClient) {
     const env = getEnv();
-    cachedClient = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
+    const useVertexExpress = process.env.GOOGLE_GENAI_USE_VERTEXAI === "true";
+    cachedClient = useVertexExpress
+      ? new GoogleGenAI({ vertexai: true, apiKey: env.GEMINI_API_KEY })
+      : new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
   }
   return cachedClient;
 }
@@ -134,138 +137,11 @@ const defaultGoogleAiProvider: AiProvider = {
   },
 };
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function buildDeterministicVector(text: string): number[] {
-  const vec = new Array<number>(EMBEDDING_DIMENSIONS).fill(0);
-  let hash = 2166136261;
-  for (let i = 0; i < text.length; i += 1) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  let normSq = 0;
-  for (let i = 0; i < EMBEDDING_DIMENSIONS; i += 1) {
-    hash ^= i + 1;
-    hash = Math.imul(hash, 16777619);
-    const val = ((hash >>> 0) % 1000) / 1000;
-    vec[i] = val;
-    normSq += val * val;
-  }
-  const norm = Math.sqrt(normSq) || 1;
-  return vec.map((v) => v / norm);
-}
-
-const e2eMockAiProvider: AiProvider = {
-  async generateStructuredJson<T>(params: GenerateStructuredJsonParams): Promise<T> {
-    if (params.systemInstruction.includes("dynamic taxonomy governor")) {
-      await sleep(350);
-      const isColdStart = params.prompt.includes("Current category count: 0");
-      const lowerPrompt = params.prompt.toLowerCase();
-      const categoryName = lowerPrompt.includes("postgres") || lowerPrompt.includes("database")
-        ? "Database Engineering"
-        : "Software Architecture";
-      const scopeHint =
-        categoryName === "Database Engineering"
-          ? "Relational schemas, indexing strategies, and query performance."
-          : "System design, APIs, and distributed application architecture.";
-
-      if (isColdStart) {
-        return {
-          action: "create_new",
-          categoryName,
-          scopeHint,
-        } as T;
-      }
-
-      return {
-        action: "create_new",
-        categoryName,
-        scopeHint,
-      } as T;
-    }
-
-    if (params.systemInstruction.includes("complexity router")) {
-      const lower = params.prompt.toLowerCase();
-      const tier =
-        lower.includes("architecture") ||
-        lower.includes("prefix") ||
-        lower.includes("postgres")
-          ? "pro"
-          : "fast";
-      return {
-        tier,
-        reason: `Routed by ${resolveModelByTier("lite")} to ${tier} tier.`,
-      } as T;
-    }
-
-    if (params.systemInstruction.includes("completed conversation bubble")) {
-      const lower = params.prompt.toLowerCase();
-      const shortTitle = lower.includes("prefix caching")
-        ? "Prefix Cache Optimization"
-        : lower.includes("index")
-          ? "Ancestor Lookup Indexes"
-          : "Single-Parent Tree Design";
-      return {
-        shortTitle,
-        summary:
-          "Single-parent adjacency trees store each node with a nullable parent_id foreign key, avoiding join tables and cycle checks while supporting fast recursive ancestor queries and immutable root-to-leaf prefix caching.",
-      } as T;
-    }
-
-    throw new Error(`Unsupported structured JSON prompt in E2E mock: ${params.systemInstruction}`);
-  },
-
-  async *streamChatResponse(params: StreamChatParams): AsyncGenerator<string, void, unknown> {
-    const lastMessage = params.messages[params.messages.length - 1]?.text ?? "";
-    const quoteMatch = lastMessage.match(/<quoted_focus>\n([\s\S]*?)\n<\/quoted_focus>/);
-    const quotedFocus = quoteMatch?.[1]?.trim();
-
-    const chunks = quotedFocus
-      ? [
-          `### Focused Analysis\n\n`,
-          `Focusing specifically on your quoted excerpt:\n`,
-          `> "${quotedFocus}"\n\n`,
-          `Because BubbleTree preserves an **immutable Root-to-Leaf prefix**, `,
-          `every follow-up branch reuses the exact ancestor token sequence `,
-          `while placing \`<quoted_focus>\` right before your new question.\n\n`,
-          `- **Cache Efficiency:** Shared ancestors hit implicit KV prefix cache.\n`,
-          `- **Branch Isolation:** Diverging child nodes never pollute sibling context.`,
-        ]
-      : [
-          `### Single-Parent Tree Storage\n\n`,
-          `Storing conversational trees via \`bubble_nodes.parent_id\` keeps the schema minimal and strictly acyclic:\n\n`,
-          `- **Direct Adjacency:** Each bubble references one parent (\`NULL\` for root).\n`,
-          `- **Recursive Traversal:** A \`WITH RECURSIVE\` CTE reconstructs the Root-to-Leaf chain in one round trip.\n\n`,
-          `\`\`\`sql\nCREATE INDEX bubble_nodes_parent_id_idx ON bubble_nodes (parent_id);\n\`\`\``,
-        ];
-
-    for (const chunk of chunks) {
-      if (params.signal?.aborted) {
-        break;
-      }
-      await sleep(45);
-      yield chunk;
-    }
-  },
-
-  async embedText768(text: string): Promise<number[]> {
-    return buildDeterministicVector(text);
-  },
-};
-
 /**
- * Return the active AI provider (test override, opt-in E2E mock, or Google GenAI client).
+ * Return the active AI provider (test override or Google GenAI client).
  */
 export function getAiProvider(): AiProvider {
-  if (overrideProvider) {
-    return overrideProvider;
-  }
-  if (process.env.BUBBLETREE_E2E_MOCK === "1" && !hasRealGeminiApiKey()) {
-    return e2eMockAiProvider;
-  }
-  return defaultGoogleAiProvider;
+  return overrideProvider ?? defaultGoogleAiProvider;
 }
 
 /**
