@@ -48,7 +48,21 @@ const TaxonomyTurnState = Annotation.Root({
   result: Annotation<TaxonomyGovernanceResult | null>(),
 });
 
-async function buildBubbleTurnGraph(callbacks: BubbleTurnCallbacks, signal?: AbortSignal) {
+function isAbortError(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) {
+    return true;
+  }
+  if (error instanceof Error) {
+    return error.name === "AbortError" || /aborted|abort/i.test(error.message);
+  }
+  return false;
+}
+
+async function buildBubbleTurnGraph(
+  callbacks: BubbleTurnCallbacks,
+  signal?: AbortSignal,
+  onAccumulate?: (text: string) => void,
+) {
   const checkpointer = await getLangGraphCheckpointer();
 
   const graph = new StateGraph(BubbleTurnState)
@@ -66,6 +80,7 @@ async function buildBubbleTurnGraph(callbacks: BubbleTurnCallbacks, signal?: Abo
         quotedSnippet: state.quotedSnippet,
         treeDepth: state.treeDepth,
         selectedModelMode: state.selectedModelMode,
+        signal,
       });
 
       await db
@@ -93,16 +108,28 @@ async function buildBubbleTurnGraph(callbacks: BubbleTurnCallbacks, signal?: Abo
         signal,
       });
 
-      for await (const delta of stream) {
-        accumulated += delta;
-        callbacks.onToken?.(delta);
+      try {
+        for await (const delta of stream) {
+          if (signal?.aborted) {
+            break;
+          }
+          accumulated += delta;
+          onAccumulate?.(accumulated);
+          callbacks.onToken?.(delta);
+        }
+      } catch (err) {
+        if (!isAbortError(err, signal)) {
+          throw err;
+        }
       }
 
+      const finalResponse =
+        signal?.aborted && accumulated.trim().length === 0 ? "_Stopped._" : accumulated;
       const now = new Date();
       await db
         .update(bubbleNodes)
         .set({
-          aiResponse: accumulated,
+          aiResponse: finalResponse,
           status: "completed",
           updatedAt: now,
         })
@@ -113,14 +140,16 @@ async function buildBubbleTurnGraph(callbacks: BubbleTurnCallbacks, signal?: Abo
         .set({ updatedAt: now })
         .where(eq(canvases.id, state.canvasId));
 
-      callbacks.onBubbleCompleted?.({
-        canvasId: state.canvasId,
-        bubbleId: state.bubbleId,
-        aiResponse: accumulated,
-        actualModelUsed: state.routeDecision.actualModelUsed,
-      });
+      if (!signal?.aborted) {
+        callbacks.onBubbleCompleted?.({
+          canvasId: state.canvasId,
+          bubbleId: state.bubbleId,
+          aiResponse: finalResponse,
+          actualModelUsed: state.routeDecision.actualModelUsed,
+        });
+      }
 
-      return { aiResponse: accumulated };
+      return { aiResponse: finalResponse };
     })
     .addEdge(START, "compile_tree_context")
     .addEdge("compile_tree_context", "route_model")
@@ -165,11 +194,16 @@ export async function executeBubbleTurn(params: {
 }): Promise<{
   aiResponse: string;
   actualModelUsed: string;
-  postProcess: PostProcessResult;
+  postProcess: PostProcessResult | null;
   taxonomyResult: TaxonomyGovernanceResult | null;
 }> {
+  let streamedText = "";
+
+  const runId = Date.now();
   const [bubbleGraph, taxonomyGraph] = await Promise.all([
-    buildBubbleTurnGraph(params.callbacks, params.signal),
+    buildBubbleTurnGraph(params.callbacks, params.signal, (text) => {
+      streamedText = text;
+    }),
     params.isRoot ? buildTaxonomyGraph() : Promise.resolve(null),
   ]);
 
@@ -183,7 +217,7 @@ export async function executeBubbleTurn(params: {
               rootPrompt: params.userPrompt,
               result: null,
             },
-            { configurable: { thread_id: `taxonomy:${params.canvasId}` } },
+            { configurable: { thread_id: `taxonomy:${params.canvasId}:${runId}` } },
           )
           .then((output) => {
             if (output.result) {
@@ -193,23 +227,64 @@ export async function executeBubbleTurn(params: {
           })
       : Promise.resolve(null);
 
-  const turnOutput = await bubbleGraph.invoke(
-    {
-      canvasId: params.canvasId,
-      bubbleId: params.bubbleId,
-      userPrompt: params.userPrompt,
-      quotedSnippet: params.quotedSnippet,
-      selectedModelMode: params.selectedModelMode,
-      isRoot: params.isRoot,
-      treeDepth: 0,
-      compiledContext: null,
+  let turnOutput: {
+    aiResponse: string;
+    routeDecision: RouteDecisionResult | null;
+  };
+
+  try {
+    turnOutput = await bubbleGraph.invoke(
+      {
+        canvasId: params.canvasId,
+        bubbleId: params.bubbleId,
+        userPrompt: params.userPrompt,
+        quotedSnippet: params.quotedSnippet,
+        selectedModelMode: params.selectedModelMode,
+        isRoot: params.isRoot,
+        treeDepth: 0,
+        compiledContext: null,
+        routeDecision: null,
+        aiResponse: "",
+      },
+      { configurable: { thread_id: `bubble:${params.bubbleId}:${runId}` } },
+    );
+  } catch (error) {
+    if (!isAbortError(error, params.signal)) {
+      throw error;
+    }
+    turnOutput = {
+      aiResponse: streamedText,
       routeDecision: null,
-      aiResponse: "",
-    },
-    { configurable: { thread_id: `bubble:${params.bubbleId}` } },
-  );
+    };
+  }
 
   const actualModelUsed = turnOutput.routeDecision?.actualModelUsed ?? "";
+
+  if (params.signal?.aborted) {
+    const finalResponse =
+      streamedText.trim().length > 0 ? streamedText : "_Stopped._";
+    const fallbackShortTitle =
+      params.userPrompt.replace(/\s+/g, " ").trim().slice(0, 40) || "Stopped Bubble";
+    const now = new Date();
+
+    await db
+      .update(bubbleNodes)
+      .set({
+        aiResponse: finalResponse,
+        shortTitle: fallbackShortTitle,
+        status: "completed",
+        updatedAt: now,
+      })
+      .where(eq(bubbleNodes.id, params.bubbleId));
+
+    const taxonomyResult = await taxonomyPromise.catch(() => null);
+    return {
+      aiResponse: finalResponse,
+      actualModelUsed,
+      postProcess: null,
+      taxonomyResult,
+    };
+  }
 
   const [postProcess, taxonomyResult] = await Promise.all([
     postProcessBubble({

@@ -15,6 +15,7 @@ export interface GenerateStructuredJsonParams {
   systemInstruction: string;
   prompt: string;
   schema: Record<string, unknown>;
+  signal?: AbortSignal;
 }
 
 export interface StreamChatParams {
@@ -27,7 +28,7 @@ export interface StreamChatParams {
 export interface AiProvider {
   generateStructuredJson<T>(params: GenerateStructuredJsonParams): Promise<T>;
   streamChatResponse(params: StreamChatParams): AsyncGenerator<string, void, unknown>;
-  embedText768(text: string): Promise<number[]>;
+  embedText768(text: string, signal?: AbortSignal): Promise<number[]>;
 }
 
 const EMBEDDING_DIMENSIONS = 768;
@@ -79,6 +80,7 @@ const defaultGoogleAiProvider: AiProvider = {
         responseMimeType: "application/json",
         responseJsonSchema: params.schema,
         temperature: 0.2,
+        abortSignal: params.signal,
       },
     });
 
@@ -116,7 +118,7 @@ const defaultGoogleAiProvider: AiProvider = {
     }
   },
 
-  async embedText768(text: string): Promise<number[]> {
+  async embedText768(text: string, signal?: AbortSignal): Promise<number[]> {
     const client = getGoogleClient();
     const model = resolveModelByTier("embedding");
     const response = await client.models.embedContent({
@@ -124,6 +126,7 @@ const defaultGoogleAiProvider: AiProvider = {
       contents: text,
       config: {
         outputDimensionality: EMBEDDING_DIMENSIONS,
+        abortSignal: signal,
       },
     });
 
@@ -154,6 +157,9 @@ export function setAiProviderForTesting(provider: AiProvider | null): void {
 /**
  * Convenience helper to compute a 768-dimensional embedding via the active provider.
  */
-export async function embedText768(text: string): Promise<number[]> {
-  return getAiProvider().embedText768(text);
+export async function embedText768(
+  text: string,
+  signal?: AbortSignal,
+): Promise<number[]> {
+  return getAiProvider().embedText768(text, signal);
 }

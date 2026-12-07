@@ -35,6 +35,7 @@ export async function routeBubbleModel(params: {
   quotedSnippet?: string | null;
   treeDepth: number;
   selectedModelMode: ModelMode;
+  signal?: AbortSignal;
 }): Promise<RouteDecisionResult> {
   if (params.selectedModelMode === "fast") {
     return {
@@ -66,6 +67,7 @@ export async function routeBubbleModel(params: {
     systemInstruction: ROUTER_SYSTEM_INSTRUCTION,
     prompt: promptParts.join("\n\n"),
     schema: ROUTER_JSON_SCHEMA,
+    signal: params.signal,
   });
 
   const tier = decision.tier === "pro" ? "pro" : "fast";

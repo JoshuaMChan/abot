@@ -11,10 +11,10 @@ export interface BubbleFlowNodeData extends Record<string, unknown> {
 
 export type BubbleFlowNode = Node<BubbleFlowNodeData, "bubble">;
 
-const COLLAPSED_WIDTH = 260;
-const COLLAPSED_HEIGHT = 68;
-const DRAFT_WIDTH = 450;
-const EXPANDED_WIDTH = 480;
+const COLLAPSED_WIDTH = 240;
+const COLLAPSED_HEIGHT = 40;
+const DRAFT_WIDTH = 420;
+const EXPANDED_WIDTH = 460;
 
 /**
  * Estimate deterministic node dimensions from bubble state so dagre
@@ -31,7 +31,7 @@ export function estimateBubbleDimensions(bubble: BubbleNodeDto): {
   if (bubble.status === "draft") {
     return {
       width: DRAFT_WIDTH,
-      height: bubble.quotedSnippet ? 330 : 260,
+      height: bubble.quotedSnippet ? 260 : 196,
     };
   }
 
@@ -44,10 +44,10 @@ export function estimateBubbleDimensions(bubble: BubbleNodeDto): {
     Math.max(4, Math.ceil((bubble.aiResponse.length || 80) / 48)),
   );
 
-  const estimatedHeight = 180 + promptLines * 20 + quoteLines * 20 + responseLines * 22;
+  const estimatedHeight = 128 + promptLines * 18 + quoteLines * 18 + responseLines * 19;
   return {
     width: EXPANDED_WIDTH,
-    height: Math.max(260, Math.min(540, estimatedHeight)),
+    height: Math.max(170, Math.min(470, estimatedHeight)),
   };
 }
 
@@ -70,10 +70,10 @@ export function computeBubbleTreeLayout(
   graph.setDefaultEdgeLabel(() => ({}));
   graph.setGraph({
     rankdir: direction,
-    nodesep: 72,
-    ranksep: 96,
-    marginx: 40,
-    marginy: 40,
+    nodesep: 24,
+    ranksep: 48,
+    marginx: 16,
+    marginy: 16,
   });
 
   const dimensionMap = new Map<string, { width: number; height: number }>();
@@ -99,7 +99,7 @@ export function computeBubbleTreeLayout(
         focusable: false,
         animated: bubble.status === "streaming",
         style: {
-          stroke: isQuote ? "#6366f1" : "#64748b",
+          stroke: isQuote ? "#818cf8" : "#94a3b8",
           strokeWidth: 2,
           strokeDasharray: isQuote ? "6 4" : undefined,
         },

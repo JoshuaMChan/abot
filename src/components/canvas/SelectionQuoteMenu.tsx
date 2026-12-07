@@ -1,230 +1,326 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Copy, Quote } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Copy, CornerDownRight, Quote } from "lucide-react";
 
-interface SelectionState {
-  bubbleId: string;
-  text: string;
-  floatingTop: number;
-  floatingLeft: number;
+interface SelectionQuoteMenuProps {
+  onQuoteReply: (params: { parentBubbleId: string; quotedSnippet: string }) => void;
+  onDirectReply: (parentBubbleId: string) => void;
 }
 
-interface ContextMenuPosition {
+interface FloatingSelectionState {
+  bubbleId: string;
+  text: string;
   x: number;
   y: number;
 }
 
-interface SelectionQuoteMenuProps {
-  onQuoteReply: (parentBubbleId: string, quotedSnippet: string) => void;
+interface ContextMenuState {
+  bubbleId: string;
+  text: string;
+  x: number;
+  y: number;
 }
 
-function getSelectedQuoteInsideBubble(): SelectionState | null {
-  const selection = window.getSelection();
-  if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
-    return null;
-  }
-
-  const text = selection.toString().replace(/\s+/g, " ").trim();
-  if (!text) {
-    return null;
-  }
-
-  const range = selection.getRangeAt(0);
-  const anchorEl =
-    range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
-      ? (range.commonAncestorContainer as Element)
-      : range.commonAncestorContainer.parentElement;
-
-  const quoteZone = anchorEl?.closest("[data-bubble-quote-zone]");
-  if (!quoteZone) {
-    return null;
-  }
-
-  const bubbleId = quoteZone.getAttribute("data-bubble-quote-zone");
-  if (!bubbleId) {
-    return null;
-  }
-
-  const rect = range.getBoundingClientRect();
-  if (rect.width === 0 && rect.height === 0) {
-    return null;
-  }
-
-  return {
-    bubbleId,
-    text,
-    floatingTop: Math.max(12, rect.top - 40),
-    floatingLeft: Math.min(window.innerWidth - 160, Math.max(12, rect.left)),
-  };
-}
+const VIEWPORT_MARGIN = 12;
 
 /**
- * Listen for native text selections inside expanded bubble response zones and render
- * both a floating "Quote & Reply" button and a custom right-click context menu.
+ * Tracks text selection inside `[data-bubble-quote-zone]` and right-clicks on `[data-bubble-card]`.
  */
-export function SelectionQuoteMenu({ onQuoteReply }: SelectionQuoteMenuProps) {
-  const [selectionState, setSelectionState] = useState<SelectionState | null>(null);
-  const [contextMenu, setContextMenu] = useState<ContextMenuPosition | null>(null);
+export function SelectionQuoteMenu({
+  onQuoteReply,
+  onDirectReply,
+}: SelectionQuoteMenuProps) {
+  const [selectionState, setSelectionState] =
+    useState<FloatingSelectionState | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
-  const clearSelectionUi = useCallback(() => {
-    setSelectionState(null);
-    setContextMenu(null);
-    window.getSelection()?.removeAllRanges();
-  }, []);
+  const selectionMenuRef = useRef<HTMLDivElement | null>(null);
+  const contextMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const refreshSelection = () => {
-      const next = getSelectedQuoteInsideBubble();
-      setSelectionState(next);
-      if (!next) {
-        setContextMenu(null);
+    const readSelection = (): FloatingSelectionState | null => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+        return null;
       }
-    };
 
-    const handleMouseUp = () => {
-      window.setTimeout(refreshSelection, 10);
-    };
-
-    const handleSelectionChange = () => {
-      const next = getSelectedQuoteInsideBubble();
-      if (!next) {
-        setSelectionState(null);
-      } else {
-        setSelectionState(next);
+      const text = sel.toString().trim();
+      if (text.length < 2) {
+        return null;
       }
+
+      const range = sel.getRangeAt(0);
+      const anchorEl =
+        range.commonAncestorContainer instanceof Element
+          ? range.commonAncestorContainer
+          : range.commonAncestorContainer.parentElement;
+
+      const quoteZone = anchorEl?.closest("[data-bubble-quote-zone]");
+      if (!quoteZone) {
+        return null;
+      }
+
+      const bubbleId = quoteZone.getAttribute("data-bubble-quote-zone");
+      if (!bubbleId) {
+        return null;
+      }
+
+      const rect = range.getBoundingClientRect();
+      if (!rect || (rect.width === 0 && rect.height === 0)) {
+        return null;
+      }
+
+      return {
+        bubbleId,
+        text: text.slice(0, 600),
+        x: rect.left + rect.width / 2,
+        y: Math.max(24, rect.top - 10),
+      };
     };
 
-    const handleContextMenu = (event: MouseEvent) => {
-      const next = getSelectedQuoteInsideBubble();
-      if (!next) {
+    const handleMouseUp = (e: MouseEvent) => {
+      if (
+        selectionMenuRef.current?.contains(e.target as Node) ||
+        contextMenuRef.current?.contains(e.target as Node)
+      ) {
+        return;
+      }
+      window.setTimeout(() => {
+        setSelectionState(readSelection());
+      }, 10);
+    };
+
+    const handleContextMenu = (e: MouseEvent) => {
+      const currentSelection = readSelection();
+      if (currentSelection) {
+        e.preventDefault();
+        setContextMenu({
+          bubbleId: currentSelection.bubbleId,
+          text: currentSelection.text,
+          x: e.clientX,
+          y: e.clientY,
+        });
+        return;
+      }
+
+      const targetEl =
+        e.target instanceof Element
+          ? e.target
+          : (e.target as Node | null)?.parentElement;
+      const bubbleCard = targetEl?.closest("[data-bubble-card]");
+      const bubbleId = bubbleCard?.getAttribute("data-bubble-card");
+      if (!bubbleId) {
         setContextMenu(null);
         return;
       }
 
-      const target = event.target as Element | null;
-      if (!target?.closest("[data-bubble-quote-zone]")) {
+      // Only show direct reply context menu when the bubble is completed/errored (not draft).
+      const hasResponse = Boolean(
+        bubbleCard?.querySelector("[data-bubble-quote-zone]") ||
+          bubbleCard?.getAttribute("data-collapsed") === "true",
+      );
+      if (!hasResponse) {
         setContextMenu(null);
         return;
       }
 
-      event.preventDefault();
-      event.stopPropagation();
-      setSelectionState(next);
+      e.preventDefault();
       setContextMenu({
-        x: Math.min(window.innerWidth - 190, Math.max(12, event.clientX)),
-        y: Math.min(window.innerHeight - 100, Math.max(12, event.clientY)),
+        bubbleId,
+        text: "",
+        x: e.clientX,
+        y: e.clientY,
       });
     };
 
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setContextMenu(null);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
         setSelectionState(null);
+        setContextMenu(null);
       }
     };
 
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target as Element | null;
-      if (
-        target?.closest("[data-testid='quote-context-menu']") ||
-        target?.closest("[data-testid='floating-quote-button']")
-      ) {
+    const handleMouseDown = (e: MouseEvent) => {
+      if (contextMenuRef.current?.contains(e.target as Node)) {
         return;
       }
       setContextMenu(null);
     };
 
     document.addEventListener("mouseup", handleMouseUp);
-    document.addEventListener("selectionchange", handleSelectionChange);
     document.addEventListener("contextmenu", handleContextMenu);
     document.addEventListener("keydown", handleKeyDown);
-    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("mousedown", handleMouseDown);
 
     return () => {
       document.removeEventListener("mouseup", handleMouseUp);
-      document.removeEventListener("selectionchange", handleSelectionChange);
       document.removeEventListener("contextmenu", handleContextMenu);
       document.removeEventListener("keydown", handleKeyDown);
-      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("mousedown", handleMouseDown);
     };
   }, []);
 
-  if (!selectionState) {
-    return null;
-  }
+  useLayoutEffect(() => {
+    const el = selectionMenuRef.current;
+    if (!el || !selectionState) {
+      return;
+    }
 
-  const triggerQuoteReply = () => {
-    const { bubbleId, text } = selectionState;
-    clearSelectionUi();
-    onQuoteReply(bubbleId, text);
+    const rect = el.getBoundingClientRect();
+    const minLeft = VIEWPORT_MARGIN + rect.width / 2;
+    const maxLeft = Math.max(
+      minLeft,
+      window.innerWidth - VIEWPORT_MARGIN - rect.width / 2,
+    );
+    const clampedX = Math.min(Math.max(selectionState.x, minLeft), maxLeft);
+    const showBelow = selectionState.y - rect.height < VIEWPORT_MARGIN;
+    const clampedY = showBelow
+      ? Math.min(
+          selectionState.y + 32,
+          window.innerHeight - VIEWPORT_MARGIN - rect.height,
+        )
+      : Math.max(VIEWPORT_MARGIN + rect.height, selectionState.y);
+
+    el.style.left = `${clampedX}px`;
+    el.style.top = `${clampedY}px`;
+    el.style.transform = showBelow
+      ? "translate(-50%, 0)"
+      : "translate(-50%, -100%)";
+  }, [selectionState]);
+
+  useLayoutEffect(() => {
+    const el = contextMenuRef.current;
+    if (!el || !contextMenu) {
+      return;
+    }
+
+    const rect = el.getBoundingClientRect();
+    const maxLeft = Math.max(
+      VIEWPORT_MARGIN,
+      window.innerWidth - rect.width - VIEWPORT_MARGIN,
+    );
+    const maxTop = Math.max(
+      VIEWPORT_MARGIN,
+      window.innerHeight - rect.height - VIEWPORT_MARGIN,
+    );
+
+    const clampedX = Math.min(Math.max(contextMenu.x, VIEWPORT_MARGIN), maxLeft);
+    const clampedY = Math.min(Math.max(contextMenu.y, VIEWPORT_MARGIN), maxTop);
+
+    el.style.left = `${clampedX}px`;
+    el.style.top = `${clampedY}px`;
+  }, [contextMenu]);
+
+  const triggerQuoteReply = (bubbleId: string, quotedSnippet: string) => {
+    window.getSelection()?.removeAllRanges();
+    setSelectionState(null);
+    setContextMenu(null);
+    onQuoteReply({ parentBubbleId: bubbleId, quotedSnippet });
   };
 
-  const triggerCopy = async () => {
-    const text = selectionState.text;
-    clearSelectionUi();
-    await navigator.clipboard?.writeText(text).catch(() => undefined);
+  const triggerDirectReply = (bubbleId: string) => {
+    window.getSelection()?.removeAllRanges();
+    setSelectionState(null);
+    setContextMenu(null);
+    onDirectReply(bubbleId);
+  };
+
+  const triggerCopy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // Ignore clipboard permission errors in restricted contexts.
+    }
+    setContextMenu(null);
   };
 
   return (
     <>
-      {!contextMenu ? (
-        <button
-          type="button"
+      {selectionState && !contextMenu ? (
+        <div
+          ref={selectionMenuRef}
           data-testid="floating-quote-button"
-          onMouseDown={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-          }}
-          onClick={triggerQuoteReply}
           style={{
-            top: `${selectionState.floatingTop}px`,
-            left: `${selectionState.floatingLeft}px`,
+            left: selectionState.x,
+            top: selectionState.y,
+            transform: "translate(-50%, -100%)",
           }}
-          className="fixed z-50 inline-flex items-center gap-1.5 rounded-full border border-indigo-500/40 bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white shadow-md transition-transform hover:scale-105 hover:bg-indigo-700"
+          className="fixed z-50 flex items-center gap-1 rounded-full border border-border bg-popover p-1 shadow-lg"
         >
-          <Quote className="size-3" />
-          Quote &amp; Reply
-        </button>
+          <button
+            type="button"
+            onClick={() =>
+              triggerQuoteReply(selectionState.bubbleId, selectionState.text)
+            }
+            className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            <Quote className="size-3" />
+            Quote & Reply
+          </button>
+          <button
+            type="button"
+            onClick={() => triggerDirectReply(selectionState.bubbleId)}
+            className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+          >
+            <CornerDownRight className="size-3" />
+            Reply
+          </button>
+        </div>
       ) : null}
 
       {contextMenu ? (
         <div
-          role="menu"
+          ref={contextMenuRef}
           data-testid="quote-context-menu"
           style={{
-            top: `${contextMenu.y}px`,
-            left: `${contextMenu.x}px`,
+            left: contextMenu.x,
+            top: contextMenu.y,
           }}
-          className="fixed z-50 min-w-[176px] rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+          className="fixed z-50 min-w-[148px] rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl"
         >
-          <button
-            type="button"
-            role="menuitem"
-            data-testid="context-menu-quote-reply"
-            onMouseDown={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-            }}
-            onClick={triggerQuoteReply}
-            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium hover:bg-indigo-500/10 hover:text-indigo-600 dark:hover:text-indigo-400"
-          >
-            <Quote className="size-3.5 text-indigo-500" />
-            Quote &amp; Reply
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onMouseDown={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-            }}
-            onClick={triggerCopy}
-            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-          >
-            <Copy className="size-3.5" />
-            Copy Selection
-          </button>
+          {contextMenu.text ? (
+            <>
+              <button
+                type="button"
+                data-testid="context-menu-quote-reply"
+                onClick={() =>
+                  triggerQuoteReply(contextMenu.bubbleId, contextMenu.text)
+                }
+                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium hover:bg-accent"
+              >
+                <Quote className="size-3.5 text-amber-400" />
+                Quote & Reply
+              </button>
+              <button
+                type="button"
+                data-testid="context-menu-direct-reply"
+                onClick={() => triggerDirectReply(contextMenu.bubbleId)}
+                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-accent"
+              >
+                <CornerDownRight className="size-3.5 text-primary" />
+                Reply
+              </button>
+              <button
+                type="button"
+                onClick={() => void triggerCopy(contextMenu.text)}
+                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-accent"
+              >
+                <Copy className="size-3.5 text-muted-foreground" />
+                Copy
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              data-testid="context-menu-direct-reply"
+              onClick={() => triggerDirectReply(contextMenu.bubbleId)}
+              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium hover:bg-accent"
+            >
+              <CornerDownRight className="size-3.5 text-primary" />
+              Reply
+            </button>
+          )}
         </div>
       ) : null}
     </>

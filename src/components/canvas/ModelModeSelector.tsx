@@ -10,22 +10,10 @@ interface ModelModeSelectorProps {
   compact?: boolean;
 }
 
-const MODEL_OPTIONS: Array<{ value: ModelMode; label: string; title: string }> = [
-  {
-    value: "auto",
-    label: "Auto",
-    title: "Automatically route between Fast and Pro models",
-  },
-  {
-    value: "fast",
-    label: "Fast",
-    title: "Use the Fast model directly",
-  },
-  {
-    value: "pro",
-    label: "Pro",
-    title: "Use the Pro reasoning model directly",
-  },
+const MODEL_OPTIONS: Array<{ value: ModelMode; label: string }> = [
+  { value: "auto", label: "Auto" },
+  { value: "fast", label: "Fast" },
+  { value: "pro", label: "Pro" },
 ];
 
 /**
@@ -50,7 +38,6 @@ export function ModelModeSelector({
             key={option.value}
             type="button"
             disabled={disabled}
-            title={option.title}
             data-testid={`model-mode-${option.value}`}
             onClick={() => onChange(option.value)}
             className={cn(

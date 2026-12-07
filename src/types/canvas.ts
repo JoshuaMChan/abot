@@ -50,3 +50,14 @@ export interface CanvasDetailDto {
   };
   nodes: BubbleNodeDto[];
 }
+
+export interface BubbleSearchResultDto {
+  bubbleId: string;
+  canvasId: string;
+  canvasTitle: string;
+  categoryName: string | null;
+  shortTitle: string;
+  snippet: string;
+  isCollapsed: boolean;
+  similarity: number;
+}

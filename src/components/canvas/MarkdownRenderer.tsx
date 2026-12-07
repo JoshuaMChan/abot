@@ -12,7 +12,7 @@ interface MarkdownRendererProps {
  */
 export function MarkdownRenderer({ content }: MarkdownRendererProps) {
   return (
-    <div className="space-y-2 text-sm leading-relaxed text-foreground">
+    <div className="space-y-1.5 text-[13px] leading-snug text-foreground">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
@@ -42,7 +42,7 @@ export function MarkdownRenderer({ content }: MarkdownRendererProps) {
             if (isBlock) {
               return (
                 <code
-                  className="block overflow-x-auto rounded-md bg-slate-950 p-2.5 font-mono text-xs text-slate-100"
+                  className="block overflow-x-auto rounded-md bg-slate-950 p-2 font-mono text-xs text-slate-100"
                   {...props}
                 >
                   {children}

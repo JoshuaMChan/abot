@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, Send, Sparkles } from "lucide-react";
+import { Send, Sparkles, Square } from "lucide-react";
 
 import type { BubbleNodeActions } from "@/components/canvas/BubbleNode";
 import { BubbleTreeCanvas } from "@/components/canvas/BubbleTreeCanvas";
@@ -46,8 +46,14 @@ export function BubbleTreeWorkspace({
   const [isStreamingTurn, setIsStreamingTurn] = useState(false);
   const [deletingCanvasId, setDeletingCanvasId] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [focusRequest, setFocusRequest] = useState<{
+    bubbleId: string;
+    nonce: number;
+  } | null>(null);
+  const [highlightedBubbleId, setHighlightedBubbleId] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
 
   const totalCanvases = useMemo(
     () => categories.reduce((sum, cat) => sum + cat.canvasCount, 0) || canvases.length,
@@ -79,6 +85,9 @@ export function BubbleTreeWorkspace({
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
     };
   }, []);
 
@@ -148,10 +157,21 @@ export function BubbleTreeWorkspace({
   const consumeSseStream = useCallback(
     async (
       response: Response,
-      optimisticDraftId: string | null,
-      fallbackPrompt: string,
-      fallbackMode: ModelMode,
+      options: {
+        optimisticDraftId?: string | null;
+        editBubbleId?: string | null;
+        quickReplyParentId?: string | null;
+        fallbackPrompt: string;
+        fallbackMode: ModelMode;
+      },
     ) => {
+      const {
+        optimisticDraftId = null,
+        editBubbleId = null,
+        quickReplyParentId = null,
+        fallbackPrompt,
+        fallbackMode,
+      } = options;
       if (!response.ok || !response.body) {
         const errPayload = (await response.json().catch(() => null)) as {
           error?: string;
@@ -169,7 +189,25 @@ export function BubbleTreeWorkspace({
             const nowIso = new Date().toISOString();
             setActiveCanvasId(event.canvasId);
 
-            if (event.isRoot) {
+            if (editBubbleId) {
+              setBubbles((prev) =>
+                prev.map((node) =>
+                  node.id === event.bubbleId
+                    ? {
+                        ...node,
+                        status: "streaming",
+                        userPrompt: fallbackPrompt,
+                        aiResponse: "",
+                        shortTitle: "",
+                        summary: "",
+                        actualModelUsed: "",
+                        selectedModelMode: fallbackMode,
+                        updatedAt: nowIso,
+                      }
+                    : node,
+                ),
+              );
+            } else if (event.isRoot) {
               const titlePreview = fallbackPrompt.slice(0, 48);
               setActiveCanvasMeta({
                 title: titlePreview,
@@ -223,6 +261,35 @@ export function BubbleTreeWorkspace({
                     : node,
                 ),
               );
+              setCanvases((prev) =>
+                prev.map((c) =>
+                  c.id === event.canvasId
+                    ? { ...c, bubbleCount: c.bubbleCount + 1, updatedAt: nowIso }
+                    : c,
+                ),
+              );
+            } else {
+              setBubbles((prev) => [
+                ...prev,
+                {
+                  id: event.bubbleId,
+                  canvasId: event.canvasId,
+                  parentId: quickReplyParentId,
+                  replyType: "direct_reply",
+                  status: "streaming",
+                  shortTitle: "",
+                  userPrompt: fallbackPrompt,
+                  aiResponse: "",
+                  summary: "",
+                  quotedSnippet: null,
+                  selectedModelMode: fallbackMode,
+                  actualModelUsed: "",
+                  isCollapsed: false,
+                  hasEmbedding: false,
+                  createdAt: nowIso,
+                  updatedAt: nowIso,
+                },
+              ]);
               setCanvases((prev) =>
                 prev.map((c) =>
                   c.id === event.canvasId
@@ -399,7 +466,10 @@ export function BubbleTreeWorkspace({
       });
 
       setRootPrompt("");
-      await consumeSseStream(response, null, trimmed, rootModelMode);
+      await consumeSseStream(response, {
+        fallbackPrompt: trimmed,
+        fallbackMode: rootModelMode,
+      });
       await refreshSidebar();
     } catch (error) {
       if ((error as Error).name !== "AbortError") {
@@ -505,12 +575,11 @@ export function BubbleTreeWorkspace({
           }),
         });
 
-        await consumeSseStream(
-          response,
-          params.bubbleId,
-          params.prompt,
-          params.selectedModelMode,
-        );
+        await consumeSseStream(response, {
+          optimisticDraftId: params.bubbleId,
+          fallbackPrompt: params.prompt,
+          fallbackMode: params.selectedModelMode,
+        });
         await refreshSidebar();
       } catch (error) {
         if ((error as Error).name !== "AbortError") {
@@ -525,6 +594,102 @@ export function BubbleTreeWorkspace({
     [consumeSseStream, isStreamingTurn, refreshSidebar],
   );
 
+  const handleEditAndResubmit = useCallback(
+    async (params: {
+      bubbleId: string;
+      prompt: string;
+      selectedModelMode: ModelMode;
+    }) => {
+      if (isStreamingTurn) {
+        return;
+      }
+
+      setErrorBanner(null);
+      setIsStreamingTurn(true);
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      try {
+        const response = await fetch("/api/chat/stream", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            bubbleId: params.bubbleId,
+            prompt: params.prompt,
+            selectedModelMode: params.selectedModelMode,
+          }),
+        });
+
+        await consumeSseStream(response, {
+          editBubbleId: params.bubbleId,
+          fallbackPrompt: params.prompt,
+          fallbackMode: params.selectedModelMode,
+        });
+        await refreshSidebar();
+      } catch (error) {
+        if ((error as Error).name !== "AbortError") {
+          setErrorBanner(
+            error instanceof Error ? error.message : "Failed to re-run bubble.",
+          );
+        }
+      } finally {
+        setIsStreamingTurn(false);
+      }
+    },
+    [consumeSseStream, isStreamingTurn, refreshSidebar],
+  );
+
+  const handleBottomQuickReply = useCallback(
+    async (params: {
+      parentBubbleId: string;
+      prompt: string;
+      selectedModelMode: ModelMode;
+    }) => {
+      if (!activeCanvasId || isStreamingTurn) {
+        return;
+      }
+
+      setErrorBanner(null);
+      setIsStreamingTurn(true);
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      try {
+        const response = await fetch("/api/chat/stream", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            canvasId: activeCanvasId,
+            parentId: params.parentBubbleId,
+            replyType: "direct_reply",
+            prompt: params.prompt,
+            selectedModelMode: params.selectedModelMode,
+          }),
+        });
+
+        await consumeSseStream(response, {
+          quickReplyParentId: params.parentBubbleId,
+          fallbackPrompt: params.prompt,
+          fallbackMode: params.selectedModelMode,
+        });
+        await refreshSidebar();
+      } catch (error) {
+        if ((error as Error).name !== "AbortError") {
+          setErrorBanner(
+            error instanceof Error ? error.message : "Failed to send reply.",
+          );
+        }
+      } finally {
+        setIsStreamingTurn(false);
+      }
+    },
+    [activeCanvasId, consumeSseStream, isStreamingTurn, refreshSidebar],
+  );
+
   const handleCancelDraft = useCallback(async (bubbleId: string) => {
     setBubbles((prev) => prev.filter((b) => b.id !== bubbleId));
     await fetch(`/api/bubbles/${bubbleId}`, { method: "DELETE" }).catch(
@@ -532,16 +697,117 @@ export function BubbleTreeWorkspace({
     );
   }, []);
 
+  const handleStopGeneration = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setBubbles((prev) =>
+      prev.map((node) => {
+        if (node.status !== "streaming") {
+          return node;
+        }
+        const fallbackTitle =
+          node.shortTitle ||
+          node.userPrompt.replace(/\s+/g, " ").trim().slice(0, 40) ||
+          "Stopped Bubble";
+        return {
+          ...node,
+          status: "completed",
+          aiResponse: node.aiResponse.trim().length > 0 ? node.aiResponse : "_Stopped._",
+          shortTitle: fallbackTitle,
+        };
+      }),
+    );
+    setIsStreamingTurn(false);
+  }, []);
+
+  useEffect(() => {
+    const handleGlobalKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") {
+        return;
+      }
+      const activeDraft = bubbles.find((b) => b.status === "draft");
+      if (activeDraft) {
+        event.preventDefault();
+        void handleCancelDraft(activeDraft.id);
+      }
+    };
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+  }, [bubbles, handleCancelDraft]);
+
+  const handleSelectSearchResult = useCallback(
+    async ({ canvasId, bubbleId }: { canvasId: string; bubbleId: string }) => {
+      setErrorBanner(null);
+
+      let targetWasCollapsed = false;
+      if (activeCanvasId !== canvasId) {
+        const res = await fetch(`/api/canvases/${canvasId}`, { cache: "no-store" });
+        if (!res.ok) {
+          setErrorBanner("Failed to load conversation tree.");
+          return;
+        }
+        const detail = (await res.json()) as CanvasDetailDto;
+        const targetNode = detail.nodes.find((node) => node.id === bubbleId);
+        targetWasCollapsed = Boolean(targetNode?.isCollapsed);
+
+        setActiveCanvasId(detail.canvas.id);
+        setActiveCanvasMeta({
+          title: detail.canvas.title,
+          categoryId: detail.canvas.categoryId,
+          categoryName: detail.canvas.categoryName,
+        });
+        setBubbles(
+          detail.nodes.map((node) =>
+            node.id === bubbleId ? { ...node, isCollapsed: false } : node,
+          ),
+        );
+      } else {
+        const targetNode = bubbles.find((node) => node.id === bubbleId);
+        targetWasCollapsed = Boolean(targetNode?.isCollapsed);
+        if (targetWasCollapsed) {
+          setBubbles((prev) =>
+            prev.map((node) =>
+              node.id === bubbleId ? { ...node, isCollapsed: false } : node,
+            ),
+          );
+        }
+      }
+
+      if (targetWasCollapsed) {
+        await fetch(`/api/bubbles/${bubbleId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ isCollapsed: false }),
+        }).catch(() => undefined);
+      }
+
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+      setHighlightedBubbleId(bubbleId);
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedBubbleId(null);
+      }, 2600);
+
+      setFocusRequest({ bubbleId, nonce: Date.now() });
+    },
+    [activeCanvasId, bubbles],
+  );
+
   const bubbleActions: BubbleNodeActions = useMemo(
     () => ({
       onToggleCollapse: handleToggleCollapse,
       onDirectReply: (parentId) => void spawnDraftChild(parentId, "direct_reply"),
       onSubmitDraft: (params) => void handleSubmitDraft(params),
+      onEditAndResubmit: (params) => void handleEditAndResubmit(params),
       onCancelDraft: (bubbleId) => void handleCancelDraft(bubbleId),
+      onStopGeneration: handleStopGeneration,
       isStreamingTurn,
     }),
     [
       handleCancelDraft,
+      handleEditAndResubmit,
+      handleStopGeneration,
       handleSubmitDraft,
       handleToggleCollapse,
       isStreamingTurn,
@@ -562,6 +828,7 @@ export function BubbleTreeWorkspace({
         onSelectCanvas={(id) => void handleSelectCanvas(id)}
         onNewChat={handleNewChat}
         onDeleteCanvas={(id) => void handleDeleteCanvas(id)}
+        onSelectSearchResult={(result) => void handleSelectSearchResult(result)}
       />
 
       <main className="relative flex flex-1 flex-col overflow-hidden">
@@ -590,23 +857,23 @@ export function BubbleTreeWorkspace({
             direction={layoutDirection}
             onChangeDirection={setLayoutDirection}
             actions={bubbleActions}
+            focusRequest={focusRequest}
+            highlightedBubbleId={highlightedBubbleId}
             onQuoteReply={(parentId, snippet) =>
               void spawnDraftChild(parentId, "quote_reply", snippet)
             }
+            onDirectReply={(parentId) =>
+              void spawnDraftChild(parentId, "direct_reply")
+            }
+            onQuickReply={(params) => void handleBottomQuickReply(params)}
           />
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center p-8">
             <div className="w-full max-w-2xl rounded-2xl border border-border bg-card p-6 shadow-sm">
               <div className="mb-4 flex items-center gap-2">
                 <Sparkles className="size-4 text-primary" />
-                <h1 className="text-lg font-semibold tracking-tight">
-                  Start a New Bubble Tree
-                </h1>
+                <h1 className="text-lg font-semibold tracking-tight">New Chat</h1>
               </div>
-              <p className="mb-4 text-sm text-muted-foreground">
-                Ask any question to grow a root bubble. Conversations are organized
-                automatically into dynamic English categories while streaming.
-              </p>
 
               <textarea
                 rows={4}
@@ -614,12 +881,15 @@ export function BubbleTreeWorkspace({
                 data-testid="root-prompt-input"
                 onChange={(e) => setRootPrompt(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                  if (e.nativeEvent.isComposing) {
+                    return;
+                  }
+                  if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
                     void handleStartRootChat();
                   }
                 }}
-                placeholder="Ask anything to begin your conversation tree..."
+                placeholder="Ask anything..."
                 className="w-full resize-none rounded-lg border border-input bg-background px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
               />
 
@@ -630,25 +900,29 @@ export function BubbleTreeWorkspace({
                   disabled={isStreamingTurn}
                 />
 
-                <Button
-                  type="button"
-                  data-testid="root-send-button"
-                  disabled={!rootPrompt.trim() || isStreamingTurn}
-                  onClick={() => void handleStartRootChat()}
-                  className="gap-1.5"
-                >
-                  {isStreamingTurn ? (
-                    <>
-                      <Loader2 className="size-4 animate-spin" />
-                      Streaming...
-                    </>
-                  ) : (
-                    <>
-                      <Send className="size-4" />
-                      Start Chat
-                    </>
-                  )}
-                </Button>
+                {isStreamingTurn ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    data-testid="root-stop-button"
+                    onClick={handleStopGeneration}
+                    className="gap-1.5"
+                  >
+                    <Square className="size-3.5 fill-current" />
+                    Stop
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    data-testid="root-send-button"
+                    disabled={!rootPrompt.trim()}
+                    onClick={() => void handleStartRootChat()}
+                    className="gap-1.5"
+                  >
+                    <Send className="size-4" />
+                    Send
+                  </Button>
+                )}
               </div>
             </div>
           </div>

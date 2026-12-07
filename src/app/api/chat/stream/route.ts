@@ -62,9 +62,9 @@ export async function POST(request: Request): Promise<Response> {
       }
 
       const existing = existingRows[0];
-      if (existing.status !== "draft") {
+      if (existing.status === "streaming") {
         return NextResponse.json(
-          { error: "Only draft bubbles can be executed." },
+          { error: "Streaming bubbles cannot be edited." },
           { status: 409 },
         );
       }
@@ -81,6 +81,10 @@ export async function POST(request: Request): Promise<Response> {
           userPrompt: input.prompt,
           quotedSnippet,
           selectedModelMode,
+          aiResponse: "",
+          shortTitle: "",
+          summary: "",
+          embedding: null,
           status: "streaming",
           updatedAt: now,
         })
@@ -169,11 +173,29 @@ export async function POST(request: Request): Promise<Response> {
 
   const isRoot = parentId === null;
   const encoder = new TextEncoder();
+  const turnAbort = new AbortController();
+  let streamClosed = false;
+
+  if (request.signal.aborted) {
+    turnAbort.abort();
+  } else {
+    request.signal.addEventListener("abort", () => turnAbort.abort(), {
+      once: true,
+    });
+  }
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const send = (event: ChatStreamEvent) => {
-        controller.enqueue(encoder.encode(formatSseEvent(event)));
+        if (streamClosed || turnAbort.signal.aborted) {
+          return;
+        }
+        try {
+          controller.enqueue(encoder.encode(formatSseEvent(event)));
+        } catch {
+          streamClosed = true;
+          turnAbort.abort();
+        }
       };
 
       try {
@@ -193,7 +215,7 @@ export async function POST(request: Request): Promise<Response> {
           quotedSnippet,
           selectedModelMode,
           isRoot,
-          signal: request.signal,
+          signal: turnAbort.signal,
           callbacks: {
             onModelRouted(route) {
               send({
@@ -244,23 +266,36 @@ export async function POST(request: Request): Promise<Response> {
           },
         });
       } catch (error) {
-        const message =
-          error instanceof Error ? error.message : "Unexpected streaming error.";
-        await db
-          .update(bubbleNodes)
-          .set({ status: "error", updatedAt: new Date() })
-          .where(eq(bubbleNodes.id, bubbleId))
-          .catch(() => undefined);
+        if (!turnAbort.signal.aborted) {
+          const message =
+            error instanceof Error ? error.message : "Unexpected streaming error.";
+          await db
+            .update(bubbleNodes)
+            .set({ status: "error", updatedAt: new Date() })
+            .where(eq(bubbleNodes.id, bubbleId))
+            .catch(() => undefined);
 
-        send({
-          type: "error",
-          canvasId,
-          bubbleId,
-          message,
-        });
+          send({
+            type: "error",
+            canvasId,
+            bubbleId,
+            message,
+          });
+        }
       } finally {
-        controller.close();
+        if (!streamClosed) {
+          streamClosed = true;
+          try {
+            controller.close();
+          } catch {
+            // Stream already closed by client abort.
+          }
+        }
       }
+    },
+    cancel() {
+      streamClosed = true;
+      turnAbort.abort();
     },
   });
 
